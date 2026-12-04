@@ -1,0 +1,327 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TrainFront } from "lucide-react";
+import Sidebar from "./components/Sidebar";
+import MapPanel from "./components/MapPanel";
+import { buildSegments, formatDistance } from "./utils/route";
+
+function App() {
+  const [routes, setRoutes] = useState([{ id: "route-1", name: "Route 1", points: [], trainType: "express" }]);
+  const [selectedRouteId, setSelectedRouteId] = useState("route-1");
+  const [mapProvider, setMapProvider] = useState("osm");
+  const [railLayer, setRailLayer] = useState("standard");
+  const [speed, setSpeed] = useState(600);
+  const [travelledByRoute, setTravelledByRoute] = useState({});
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [status, setStatus] = useState("Drawing route");
+  const [fitSignal, setFitSignal] = useState(0);
+  const [toast, setToast] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
+  const fileInputRef = useRef(null);
+  const animationRef = useRef(null);
+  const lastTimeRef = useRef(null);
+  const travelledByRouteRef = useRef({});
+  const activeRouteIdsRef = useRef(new Set());
+  const routeStatsRef = useRef({});
+  const playingRef = useRef(false);
+  const speedRef = useRef(speed);
+  const recorderRef = useRef(null);
+  const recordingStreamRef = useRef(null);
+  const recordingChunksRef = useRef([]);
+  const mapAreaRef = useRef(null);
+  speedRef.current = speed;
+
+  const selectedRoute = routes.find((route) => route.id === selectedRouteId) || routes[0];
+  const points = selectedRoute?.points || [];
+  const routeStats = useMemo(() => Object.fromEntries(routes.map((route) => {
+    const segments = buildSegments(route.points);
+    return [route.id, { segments, totalDistance: segments.reduce((sum, segment) => sum + segment.length, 0) }];
+  })), [routes]);
+  routeStatsRef.current = routeStats;
+  travelledByRouteRef.current = travelledByRoute;
+  const totalDistance = routeStats[selectedRoute.id]?.totalDistance || 0;
+  const travelled = travelledByRoute[selectedRoute.id] || 0;
+  const progress = totalDistance ? Math.min(100, travelled / totalDistance * 100) : 0;
+  const drawingEnabled = !isPlaying;
+
+  const updateSelectedPoints = (update) => {
+    setRoutes((current) => current.map((route) => route.id === selectedRouteId
+      ? { ...route, points: typeof update === "function" ? update(route.points) : update }
+      : route));
+  };
+
+  const notify = (message) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 2600);
+  };
+
+  const stopAnimation = useCallback((nextStatus = "Paused") => {
+    playingRef.current = false;
+    activeRouteIdsRef.current.clear();
+    setIsPlaying(false);
+    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    animationRef.current = null;
+    lastTimeRef.current = null;
+    setStatus(nextStatus);
+  }, []);
+
+  const animate = useCallback((timestamp) => {
+    if (!playingRef.current) return;
+    if (lastTimeRef.current == null) lastTimeRef.current = timestamp;
+    const delta = Math.min((timestamp - lastTimeRef.current) / 1000, 0.1);
+    lastTimeRef.current = timestamp;
+    const nextDistances = { ...travelledByRouteRef.current };
+    const remaining = new Set();
+    activeRouteIdsRef.current.forEach((routeId) => {
+      const distance = routeStatsRef.current[routeId]?.totalDistance || 0;
+      if (!distance) return;
+      const nextDistance = (nextDistances[routeId] || 0) + (speedRef.current * 3 / 3600) * 1000 * delta;
+      nextDistances[routeId] = Math.min(nextDistance, distance);
+      if (nextDistance < distance) remaining.add(routeId);
+    });
+    activeRouteIdsRef.current = remaining;
+    travelledByRouteRef.current = nextDistances;
+    setTravelledByRoute(nextDistances);
+    if (!remaining.size) {
+      playingRef.current = false;
+      animationRef.current = null;
+      lastTimeRef.current = null;
+      setIsPlaying(false);
+      setStatus("Destination reached");
+      return;
+    }
+    animationRef.current = requestAnimationFrame(animate);
+  }, []);
+
+  useEffect(() => () => {
+    playingRef.current = false;
+    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  const stopRecording = () => {
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+  };
+
+  const startRecording = async () => {
+    if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
+      notify("Screen recording is not supported by this browser.");
+      return;
+    }
+    if (!window.CropTarget?.fromElement || !mapAreaRef.current) {
+      notify("Map-only recording needs a browser with Region Capture support, such as current Chrome or Edge.");
+      return;
+    }
+    try {
+      const cropTarget = await window.CropTarget.fromElement(mapAreaRef.current);
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30 }, displaySurface: "browser" },
+        audio: false,
+        preferCurrentTab: true
+      });
+      const videoTrack = stream.getVideoTracks()[0];
+      if (!videoTrack?.cropTo) {
+        stream.getTracks().forEach((track) => track.stop());
+        notify("This browser cannot crop the recording to the map area.");
+        return;
+      }
+      await videoTrack.cropTo(cropTarget);
+      const mimeType = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
+        .find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recordingStreamRef.current = stream;
+      recorderRef.current = recorder;
+      recordingChunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) recordingChunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(recordingChunksRef.current, { type: recorder.mimeType || "video/webm" });
+        if (blob.size) {
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "railway-route-recording.webm";
+          link.click();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        stream.getTracks().forEach((track) => track.stop());
+        recordingStreamRef.current = null;
+        recorderRef.current = null;
+        setIsRecording(false);
+      };
+      stream.getVideoTracks()[0].addEventListener("ended", stopRecording, { once: true });
+      recorder.start(1000);
+      setIsRecording(true);
+    } catch (error) {
+      if (error.name !== "NotAllowedError" && error.name !== "AbortError") notify("Could not start screen recording.");
+    }
+  };
+
+  const startPlayback = (routeIds, restart = false) => {
+    if (playingRef.current) return;
+    const validRouteIds = routeIds.filter((routeId) => {
+      const route = routes.find((item) => item.id === routeId);
+      return route?.points.length >= 2 && routeStats[routeId]?.totalDistance > 0;
+    });
+    if (!validRouteIds.length) {
+      notify(routeIds.length > 1 ? "Draw at least two points on a route before playing." : "Add at least two route points to start the train.");
+      return;
+    }
+    const nextDistances = { ...travelledByRouteRef.current };
+    validRouteIds.forEach((routeId) => {
+      const end = routeStats[routeId].totalDistance;
+      if (restart || (nextDistances[routeId] || 0) >= end) nextDistances[routeId] = 0;
+    });
+    travelledByRouteRef.current = nextDistances;
+    setTravelledByRoute(nextDistances);
+    activeRouteIdsRef.current = new Set(validRouteIds);
+    playingRef.current = true;
+    setIsPlaying(true);
+    setStatus(validRouteIds.length > 1 ? "Trains moving" : "Train moving");
+    lastTimeRef.current = null;
+    animationRef.current = requestAnimationFrame(animate);
+  };
+
+  const play = () => startPlayback([selectedRouteId]);
+  const playAll = () => startPlayback(routes.map((route) => route.id), true);
+
+  const pause = () => stopAnimation("Paused");
+
+  const reset = () => {
+    stopAnimation("Ready");
+    const next = { ...travelledByRouteRef.current, [selectedRouteId]: 0 };
+    travelledByRouteRef.current = next;
+    setTravelledByRoute(next);
+  };
+
+  const addPoint = (point) => {
+    updateSelectedPoints((current) => [...current, point]);
+    setStatus("Drawing route");
+  };
+
+  const undo = () => {
+    if (isPlaying || !points.length) return;
+    updateSelectedPoints((current) => current.slice(0, -1));
+    const next = { ...travelledByRouteRef.current, [selectedRouteId]: 0 };
+    travelledByRouteRef.current = next;
+    setTravelledByRoute(next);
+    setStatus("Drawing route");
+  };
+
+  const clear = () => {
+    stopAnimation("Drawing route");
+    updateSelectedPoints([]);
+    const next = { ...travelledByRouteRef.current, [selectedRouteId]: 0 };
+    travelledByRouteRef.current = next;
+    setTravelledByRoute(next);
+    setStatus("Drawing route");
+  };
+
+  const addRoute = () => {
+    stopAnimation("Drawing route");
+    const route = { id: `route-${Date.now()}`, name: `Route ${routes.length + 1}`, points: [], trainType: "express" };
+    setRoutes((current) => [...current, route]);
+    setSelectedRouteId(route.id);
+    const next = { ...travelledByRouteRef.current, [route.id]: 0 };
+    travelledByRouteRef.current = next;
+    setTravelledByRoute(next);
+    setStatus("Drawing route");
+  };
+
+  const selectRoute = (routeId) => {
+    if (routeId === selectedRouteId) return;
+    setSelectedRouteId(routeId);
+    if (!isPlaying) setStatus("Drawing route");
+  };
+
+  const deleteRoute = () => {
+    if (routes.length === 1) {
+      clear();
+      return;
+    }
+    stopAnimation("Drawing route");
+    const remaining = routes.filter((route) => route.id !== selectedRouteId);
+    const nextDistances = { ...travelledByRouteRef.current };
+    delete nextDistances[selectedRouteId];
+    travelledByRouteRef.current = nextDistances;
+    setTravelledByRoute(nextDistances);
+    setRoutes(remaining);
+    setSelectedRouteId(remaining[0].id);
+    setStatus("Drawing route");
+    setFitSignal((value) => value + 1);
+  };
+
+  const setTrainType = (trainType) => {
+    setRoutes((current) => current.map((route) => route.id === selectedRouteId ? { ...route, trainType } : route));
+  };
+
+  const saveRoute = () => {
+    if (points.length < 2) return notify("Draw at least two points before downloading.");
+    const data = {
+      type: "Feature",
+      properties: { name: selectedRoute?.name || "My Railway Route" },
+      geometry: { type: "LineString", coordinates: points.map(([lat, lng]) => [lng, lat]) }
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/geo+json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "railway-route.geojson";
+    anchor.click();
+    URL.revokeObjectURL(url);
+    notify("Route exported as GeoJSON.");
+  };
+
+  const loadRoute = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const geometry = data.type === "Feature" ? data.geometry : data;
+      if (geometry?.type !== "LineString" || !Array.isArray(geometry.coordinates)) throw new Error("Unsupported route format");
+      const loadedPoints = geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+      if (loadedPoints.length < 2 || loadedPoints.some((point) => !point.every(Number.isFinite))) throw new Error("Invalid coordinates");
+      stopAnimation("Route loaded");
+      const next = { ...travelledByRouteRef.current, [selectedRouteId]: 0 };
+      travelledByRouteRef.current = next;
+      setTravelledByRoute(next);
+      updateSelectedPoints(loadedPoints);
+      setFitSignal((value) => value + 1);
+      setStatus("Route loaded");
+      notify("Railway route loaded.");
+    } catch {
+      notify("Could not load this file. Please choose a valid GeoJSON LineString.");
+    } finally {
+      event.target.value = "";
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand"><div className="brand-icon"><TrainFront size={21}/></div><div><h1>Railway Route Animator</h1><p>ROUTE CREATION STUDIO</p></div></div>
+        <div className="topbar-right"><span className="live-dot"/> Interactive map <span className="top-divider"/> India view</div>
+      </header>
+      <main className="workspace">
+        <Sidebar
+          routes={routes} selectedRouteId={selectedRouteId} selectRoute={selectRoute}
+          addRoute={addRoute} deleteRoute={deleteRoute} points={points} selectedTrainType={selectedRoute.trainType} setTrainType={setTrainType} mapProvider={mapProvider} setMapProvider={setMapProvider}
+          railLayer={railLayer} setRailLayer={setRailLayer} undo={undo} clear={clear}
+          play={play} playAll={playAll} pause={pause} reset={reset} isPlaying={isPlaying} speed={speed} setSpeed={setSpeed}
+          totalDistance={totalDistance} progress={progress} travelled={travelled} formatDistance={formatDistance}
+          status={status} saveRoute={saveRoute} fileInputRef={fileInputRef} loadRoute={loadRoute}
+        />
+        <MapPanel
+          routes={routes} selectedRouteId={selectedRouteId} travelledByRoute={travelledByRoute} mapProvider={mapProvider} railLayer={railLayer}
+          drawingEnabled={drawingEnabled} addPoint={addPoint} fitSignal={fitSignal}
+          onFit={() => setFitSignal((value) => value + 1)} isPlaying={isPlaying} toast={toast}
+          isRecording={isRecording} startRecording={startRecording} stopRecording={stopRecording} mapAreaRef={mapAreaRef}
+          totalDistance={totalDistance} formatDistance={formatDistance}
+        />
+      </main>
+    </div>
+  );
+}
+
+export default App;
