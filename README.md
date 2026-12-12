@@ -2,6 +2,10 @@
 
 A React conversion of the supplied Railway Route Animator HTML. Draw a route by clicking map locations, animate a train marker along the route, adjust speed, and import/export routes as GeoJSON.
 
+## 🚀 Live Demo
+
+[Railway Route Animator](https://railway-route-animator.vercel.app/)
+
 ## Run locally
 
 ```bash
