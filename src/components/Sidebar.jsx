@@ -5,14 +5,15 @@ import {
 } from "lucide-react";
 
 export default function Sidebar({
-  routes, selectedRouteId, selectRoute, addRoute, deleteRoute,
+  hidden,
+  routes, selectedRouteId, selectRoute, addRoute, deleteRoute, routeColor, setRouteColor,
   points, selectedTrainType, setTrainType, mapProvider, setMapProvider, railLayer, setRailLayer,
   undo, clear, play, playAll, pause, reset, isPlaying, speed, setSpeed,
   totalDistance, progress, travelled, formatDistance, status,
-  saveRoute, fileInputRef, loadRoute
+  saveRoutes, fileInputRef, loadRoute
 }) {
   return (
-    <aside className="sidebar">
+    <aside id="route-sidebar" className="sidebar" hidden={hidden}>
       <div className="sidebar-intro"><span className="eyebrow">CONTROL PANEL</span><h2>Plan your journey</h2><p>Draw a railway path on the map, then bring it to life.</p></div>
       <section className="panel-section map-library-section">
         <div className="section-heading"><span className="step">00</span><div><h3>Map library</h3><p>Choose the background and railway data.</p></div></div>
@@ -35,6 +36,8 @@ export default function Sidebar({
           <button className="btn btn-secondary" onClick={addRoute}><Plus size={15}/> New route</button>
           <button className="btn btn-danger" onClick={deleteRoute} disabled={routes.length === 1 && !points.length}>{routes.length === 1 ? "Clear route" : "Delete route"}</button>
         </div>
+        <label className="map-select-label" htmlFor="route-color">Route line color</label>
+        <input id="route-color" className="route-color-picker" type="color" value={routeColor} onChange={(event) => setRouteColor(event.target.value)}/>
         <label className="map-select-label" htmlFor="train-type">Train icon for this route</label>
         <select id="train-type" className="map-select" value={selectedTrainType || "express"} onChange={(event) => setTrainType(event.target.value)}>
           <option value="classic">Original blue train</option><option value="express">🚄 Express train</option><option value="metro">🚇 Metro train</option><option value="steam">🚂 Steam train</option><option value="freight">🚃 Freight train</option>
@@ -70,8 +73,8 @@ export default function Sidebar({
         <div className="status-card"><span className={`status-indicator ${isPlaying ? "moving" : ""}`}/><div><small>ANIMATION STATUS</small><strong>{status}</strong></div></div>
       </section>
       <section className="panel-section files-section">
-        <div className="section-heading"><span className="step">05</span><div><h3>Route files</h3><p>Save a route or continue from a file.</p></div></div>
-        <button className="btn btn-secondary file-button" onClick={saveRoute}><Download size={16}/> Download GeoJSON</button>
+        <div className="section-heading"><span className="step">05</span><div><h3>Route files</h3><p>Save or load routes as GeoJSON.</p></div></div>
+        <button className="btn btn-secondary file-button" onClick={saveRoutes}><Download size={16}/> Download all routes</button>
         <button className="btn btn-secondary file-button" onClick={() => fileInputRef.current?.click()}><Upload size={16}/> Load route file</button>
         <input ref={fileInputRef} type="file" accept=".json,.geojson,application/geo+json,application/json" hidden onChange={loadRoute}/>
       </section>

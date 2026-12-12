@@ -1,11 +1,32 @@
 import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import {
-  MapContainer, TileLayer, Polyline, Marker, CircleMarker, useMap
+  MapContainer, TileLayer, Polyline, Marker, useMap
 } from "react-leaflet";
-import { LocateFixed, Route, Video, Square } from "lucide-react";
-import { buildSegments, initialCenter, positionAt } from "../utils/route";
+import { LocateFixed, Video, Square } from "lucide-react";
+import { buildSegments, initialCenter, positionAt, selectedRouteColor } from "../utils/route";
 import RouteClickLayer from "./RouteClickLayer";
+
+const endpointIcons = Object.fromEntries(["start", "destination"].map((endpoint) => [
+  endpoint,
+  L.divIcon({
+    className: `route-endpoint route-endpoint--${endpoint}`,
+    iconSize: [20, 28],
+    iconAnchor: [10, 28]
+  })
+]));
+
+function SyncMapSize() {
+  const map = useMap();
+
+  useEffect(() => {
+    const observer = new ResizeObserver(() => map.invalidateSize({ debounceMoveend: true }));
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+
+  return null;
+}
 
 function FitRoute({ points, fitSignal }) {
   const map = useMap();
@@ -74,6 +95,7 @@ export default function MapPanel({ routes, selectedRouteId, travelledByRoute, ma
       </div>
       <div className="map-wrap" ref={mapAreaRef}>
         <MapContainer center={initialCenter} zoom={5} zoomControl doubleClickZoom={false} preferCanvas>
+          <SyncMapSize/>
           <TileLayer
             key={mapProvider}
             attribution={mapProvider === "carto"
@@ -90,21 +112,21 @@ export default function MapPanel({ routes, selectedRouteId, travelledByRoute, ma
           <RouteClickLayer onAddPoint={addPoint} enabled={drawingEnabled}/>
           <FitRoute points={points} fitSignal={fitSignal}/>
           {routes.map((route, routeIndex) => {
+            if (!route.points.length) return null;
             const selected = route.id === selectedRouteId;
-            const routeColor = selected ? "#f59e0b" : ["#8b5cf6", "#06b6d4", "#ec4899", "#84cc16"][routeIndex % 4];
-            return <React.Fragment key={route.id}>
-              {route.points.length > 1 && <Polyline positions={route.points} pathOptions={{ color: routeColor, weight: selected ? 5 : 4, opacity: selected ? 0.98 : 0.7, lineCap: "round", lineJoin: "round" }}/>}
-              {route.points.map((point, index) => (
-                <CircleMarker key={`${route.id}-${index}`} center={point} radius={index === 0 || index === route.points.length - 1 ? 6 : 4}
-                  pathOptions={{ color: "#fff", weight: 2, fillColor: selected && index === 0 ? "#10b981" : selected && index === route.points.length - 1 ? "#ef4444" : routeColor, fillOpacity: 1 }}/>
-              ))}
-            </React.Fragment>;
+            const routeColor = route.color ?? (selected ? selectedRouteColor : ["#8b5cf6", "#06b6d4", "#ec4899", "#84cc16"][routeIndex % 4]);
+            const destination = route.points.length > 1 ? route.points[route.points.length - 1] : null;
+            return (
+              <React.Fragment key={route.id}>
+                {destination && <Polyline positions={route.points} smoothFactor={0} pathOptions={{ color: routeColor, weight: selected ? 5 : 4, opacity: selected ? 0.98 : 0.7, lineCap: "round", lineJoin: "round" }}/>}
+                <Marker position={route.points[0]} icon={endpointIcons.start} interactive={false} keyboard={false}/>
+                {destination && <Marker position={destination} icon={endpointIcons.destination} interactive={false} keyboard={false}/>}
+              </React.Fragment>
+            );
           })}
           <TrainMarkers routes={routes} selectedRouteId={selectedRouteId} travelledByRoute={travelledByRoute}/>
         </MapContainer>
-        {/* {points.length === 0 && <div className="map-empty"><div className="empty-icon"><Route size={23}/></div><strong>Your route starts here</strong><span>Click on the map to place your first railway point.</span></div>}
-        {toast && <div className="toast-message">{toast}</div>} */}
-        <div className="map-legend"><span><i className="legend-start"/> Start</span><span><i className="legend-route"/> Route</span><span><i className="legend-end"/> End</span></div>
+        {toast && <div className="toast-message" role="status">{toast}</div>}
       </div>
       <div className="map-footer"><span><span className="footer-pulse"/> {isPlaying ? "SIMULATION RUNNING" : "MAP READY"}</span><span>{points.length} waypoints <b>·</b> {formatDistance(totalDistance)}</span></div>
     </section>

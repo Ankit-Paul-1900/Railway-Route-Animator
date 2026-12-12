@@ -1,4 +1,36 @@
 export const initialCenter = [22.5, 82.5];
+export const selectedRouteColor = "#f59e0b";
+
+export function exportRouteCollection(routes) {
+  return {
+    type: "FeatureCollection",
+    features: routes.filter((route) => route.points.length >= 2).map((route) => ({
+      type: "Feature",
+      properties: { name: route.name, trainType: route.trainType, color: route.color },
+      geometry: {
+        type: "LineString",
+        coordinates: route.points.map(([lat, lng]) => [lng, lat])
+      }
+    }))
+  };
+}
+
+export function readRouteFeature(data) {
+  const geometry = data?.type === "Feature" ? data.geometry : data;
+  const coordinates = geometry?.coordinates;
+  if (geometry?.type !== "LineString" || !Array.isArray(coordinates) || coordinates.length < 2 ||
+    coordinates.some((position) => !Array.isArray(position) || !Number.isFinite(position[0]) || !Number.isFinite(position[1]))) {
+    throw new Error("Invalid route LineString");
+  }
+
+  const color = data.properties?.color;
+  return {
+    points: coordinates.map(([lng, lat]) => [lat, lng]),
+    name: data.properties?.name,
+    trainType: data.properties?.trainType,
+    color: typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : undefined
+  };
+}
 
 function haversine(a, b) {
   const rad = Math.PI / 180;

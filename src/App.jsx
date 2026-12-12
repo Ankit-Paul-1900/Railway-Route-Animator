@@ -1,10 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TrainFront } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, TrainFront } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import MapPanel from "./components/MapPanel";
-import { buildSegments, formatDistance } from "./utils/route";
+import { buildSegments, exportRouteCollection, formatDistance, readRouteFeature, selectedRouteColor } from "./utils/route";
+
+const compactSidebarQuery = "(max-width: 1366px)";
 
 function App() {
+  const [compactSidebar, setCompactSidebar] = useState(() => window.matchMedia(compactSidebarQuery).matches);
+  const [sidebarExpanded, setSidebarExpanded] = useState(false);
+  const sidebarOpen = !compactSidebar || sidebarExpanded;
+
+  useEffect(() => {
+    const media = window.matchMedia(compactSidebarQuery);
+    const updateLayout = () => setCompactSidebar(media.matches);
+    media.addEventListener("change", updateLayout);
+    updateLayout();
+    return () => media.removeEventListener("change", updateLayout);
+  }, []);
   const [routes, setRoutes] = useState([{ id: "route-1", name: "Route 1", points: [], trainType: "express" }]);
   const [selectedRouteId, setSelectedRouteId] = useState("route-1");
   const [mapProvider, setMapProvider] = useState("osm");
@@ -256,21 +269,21 @@ function App() {
     setRoutes((current) => current.map((route) => route.id === selectedRouteId ? { ...route, trainType } : route));
   };
 
-  const saveRoute = () => {
-    if (points.length < 2) return notify("Draw at least two points before downloading.");
-    const data = {
-      type: "Feature",
-      properties: { name: selectedRoute?.name || "My Railway Route" },
-      geometry: { type: "LineString", coordinates: points.map(([lat, lng]) => [lng, lat]) }
-    };
+  const setRouteColor = (color) => {
+    setRoutes((current) => current.map((route) => route.id === selectedRouteId ? { ...route, color } : route));
+  };
+
+  const saveRoutes = () => {
+    const data = exportRouteCollection(routes);
+    if (!data.features.length) return notify("Draw at least two points on a route before downloading.");
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/geo+json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "railway-route.geojson";
+    anchor.download = "railway-routes.geojson";
     anchor.click();
-    URL.revokeObjectURL(url);
-    notify("Route exported as GeoJSON.");
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify(`Exported ${data.features.length} of ${routes.length} routes as GeoJSON.`);
   };
 
   const loadRoute = async (event) => {
@@ -278,39 +291,66 @@ function App() {
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
-      const geometry = data.type === "Feature" ? data.geometry : data;
-      if (geometry?.type !== "LineString" || !Array.isArray(geometry.coordinates)) throw new Error("Unsupported route format");
-      const loadedPoints = geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-      if (loadedPoints.length < 2 || loadedPoints.some((point) => !point.every(Number.isFinite))) throw new Error("Invalid coordinates");
+      if (data?.type === "FeatureCollection") {
+        if (!Array.isArray(data.features) || !data.features.length) throw new Error("Empty route collection");
+        const importId = Date.now();
+        const loadedRoutes = data.features.map((feature, index) => {
+          const route = readRouteFeature(feature);
+          return {
+            id: `import-${importId}-${index}`,
+            name: typeof route.name === "string" && route.name.trim() ? route.name : `Route ${index + 1}`,
+            points: route.points,
+            color: route.color,
+            trainType: ["classic", "express", "metro", "steam", "freight"].includes(route.trainType) ? route.trainType : "express"
+          };
+        });
+        stopAnimation("Routes loaded");
+        setRoutes((current) => current.length === 1 && !current[0].points.length ? loadedRoutes : [...current, ...loadedRoutes]);
+        setSelectedRouteId(loadedRoutes[0].id);
+        setFitSignal((value) => value + 1);
+        notify(`Loaded ${loadedRoutes.length} routes from GeoJSON.`);
+        return;
+      }
+      const { points: loadedPoints, color } = readRouteFeature(data);
       stopAnimation("Route loaded");
       const next = { ...travelledByRouteRef.current, [selectedRouteId]: 0 };
       travelledByRouteRef.current = next;
       setTravelledByRoute(next);
       updateSelectedPoints(loadedPoints);
+      if (color) setRouteColor(color);
       setFitSignal((value) => value + 1);
       setStatus("Route loaded");
       notify("Railway route loaded.");
     } catch {
-      notify("Could not load this file. Please choose a valid GeoJSON LineString.");
+      notify("Could not load this file. Choose a GeoJSON file with valid route lines.");
     } finally {
       event.target.value = "";
     }
   };
 
   return (
-    <div className="app-shell">
+    <div className={sidebarOpen ? "app-shell" : "app-shell sidebar-collapsed"}>
       <header className="topbar">
-        <div className="brand"><div className="brand-icon"><TrainFront size={21}/></div><div><h1>Railway Route Animator</h1><p>ROUTE CREATION STUDIO</p></div></div>
+        <div className="topbar-start">
+          {compactSidebar && <button type="button" className="sidebar-toggle" aria-label="Route controls" aria-controls="route-sidebar"
+            aria-expanded={sidebarOpen} title={sidebarOpen ? "Hide route controls" : "Show route controls"}
+            onClick={() => setSidebarExpanded((expanded) => !expanded)}>
+            {sidebarOpen ? <PanelLeftClose size={20} aria-hidden="true"/> : <PanelLeftOpen size={20} aria-hidden="true"/>}
+          </button>}
+          <div className="brand"><div className="brand-icon"><TrainFront size={21}/></div><div><h1>Railway Route Animator</h1><p>ROUTE CREATION STUDIO</p></div></div>
+        </div>
         <div className="topbar-right"><span className="live-dot"/> Interactive map <span className="top-divider"/> India view</div>
       </header>
       <main className="workspace">
         <Sidebar
+          hidden={!sidebarOpen}
           routes={routes} selectedRouteId={selectedRouteId} selectRoute={selectRoute}
+          routeColor={selectedRoute.color ?? selectedRouteColor} setRouteColor={setRouteColor}
           addRoute={addRoute} deleteRoute={deleteRoute} points={points} selectedTrainType={selectedRoute.trainType} setTrainType={setTrainType} mapProvider={mapProvider} setMapProvider={setMapProvider}
           railLayer={railLayer} setRailLayer={setRailLayer} undo={undo} clear={clear}
           play={play} playAll={playAll} pause={pause} reset={reset} isPlaying={isPlaying} speed={speed} setSpeed={setSpeed}
           totalDistance={totalDistance} progress={progress} travelled={travelled} formatDistance={formatDistance}
-          status={status} saveRoute={saveRoute} fileInputRef={fileInputRef} loadRoute={loadRoute}
+          status={status} saveRoutes={saveRoutes} fileInputRef={fileInputRef} loadRoute={loadRoute}
         />
         <MapPanel
           routes={routes} selectedRouteId={selectedRouteId} travelledByRoute={travelledByRoute} mapProvider={mapProvider} railLayer={railLayer}
