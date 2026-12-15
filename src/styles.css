@@ -29,6 +29,8 @@ button{font:inherit}
 .section-heading h3{font:600 12px 'Space Grotesk',sans-serif;margin:0 0 4px;color:#eaf1fa}
 .section-heading p{font-size:10px;color:#8294aa;margin:0;line-height:1.45}
 .button-row{display:flex;gap:8px}
+.playback .btn{gap:5px;padding-inline:6px;white-space:nowrap}
+.playback kbd,.play-all-button kbd{font:inherit;font-size:10px;padding:1px 4px;border:1px solid #ffffff55;border-bottom-width:2px;border-radius:4px;background:#0002;white-space:nowrap}
 .btn{border:1px solid transparent;border-radius:8px;padding:9px 11px;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:11px;font-weight:700;cursor:pointer;transition:background .18s,border .18s,transform .18s;color:#eaf2fc}
 .btn:active:not(:disabled){transform:translateY(1px)}
 .btn:disabled{opacity:.38;cursor:not-allowed}

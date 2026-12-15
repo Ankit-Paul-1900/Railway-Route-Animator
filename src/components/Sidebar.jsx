@@ -1,7 +1,7 @@
 import React from "react";
 import {
   Undo2, Trash2, Play, Pause, RotateCcw, Download, Upload, Route,
-  Gauge, MapPin, Activity, Plus
+  Gauge, MapPin, Activity, Plus, ArrowLeftRight
 } from "lucide-react";
 
 export default function Sidebar({
@@ -9,6 +9,7 @@ export default function Sidebar({
   routes, selectedRouteId, selectRoute, addRoute, deleteRoute, routeColor, setRouteColor,
   points, selectedTrainType, setTrainType, mapProvider, setMapProvider, railLayer, setRailLayer,
   undo, clear, play, playAll, pause, reset, isPlaying, speed, setSpeed,
+  reverseDirection, reversed,
   totalDistance, progress, travelled, formatDistance, status,
   saveRoutes, fileInputRef, loadRoute
 }) {
@@ -52,18 +53,28 @@ export default function Sidebar({
         <div className="route-count"><MapPin size={14}/><span>Route points</span><strong>{points.length}</strong></div>
       </section>
       <section className="panel-section">
-        <div className="section-heading"><span className="step">02</span><div><h3>Animation controls</h3><p>Play this route or start all routes together.</p></div></div>
+        <div className="section-heading"><span className="step">02</span><div><h3>Animation controls</h3><p>{reversed ? "Destination → Source" : "Source → Destination"}</p></div></div>
         <div className="button-row playback">
-          <button className="btn btn-play" onClick={play} disabled={isPlaying}><Play size={15} fill="currentColor"/> Play</button>
-          <button className="btn btn-secondary" onClick={pause} disabled={!isPlaying}><Pause size={15} fill="currentColor"/> Pause all</button>
+          <button className="btn btn-play" onClick={play} disabled={isPlaying} aria-keyshortcuts="P">
+            <Play size={15} fill="currentColor"/> Play <kbd aria-hidden="true">P</kbd>
+          </button>
+          <button className="btn btn-secondary" onClick={pause} disabled={!isPlaying} aria-keyshortcuts="P">
+            <Pause size={15} fill="currentColor"/> Pause all <kbd aria-hidden="true">P</kbd>
+          </button>
           <button className="btn btn-secondary icon-only" onClick={reset} disabled={!points.length} title="Reset journey"><RotateCcw size={16}/></button>
         </div>
-        <button className="btn btn-secondary play-all-button" onClick={playAll} disabled={isPlaying || routes.length < 2}><Play size={14} fill="currentColor"/> Start all routes together</button>
+        <button className="btn btn-secondary play-all-button" onClick={reverseDirection} disabled={!totalDistance} aria-keyshortcuts="R"
+          title={reversed ? "Run toward the destination" : "Run toward the source"}>
+          <ArrowLeftRight size={15}/> Reverse direction <kbd aria-hidden="true">R</kbd>
+        </button>
+        <button className="btn btn-secondary play-all-button" onClick={playAll} disabled={isPlaying || routes.length < 2} aria-keyshortcuts="Shift+P">
+          <Play size={14} fill="currentColor"/> Start all routes together <kbd aria-hidden="true">Shift + P</kbd>
+        </button>
       </section>
       <section className="panel-section">
-        <div className="section-heading"><span className="step">03</span><div><h3>Train speed</h3><p>Adjust the simulated train speed.</p></div></div>
+        <div className="section-heading"><span className="step">03</span><div><h3>Train speed</h3><p>Slower <kbd>-</kbd> or &middot; Faster <kbd>+</kbd></p></div></div>
         <div className="speed-value"><Gauge size={16}/><strong>{speed}</strong><span>km/h</span></div>
-        <input className="speed-slider" type="range" min="100" max="5000" step="100" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}/>
+        <input className="speed-slider" type="range" aria-label="Train speed in km/h" aria-keyshortcuts="- Plus [ ]" min="100" max="5000" step="100" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}/>
         <div className="range-labels"><span>100 km/h</span><span>5,000 km/h</span></div>
       </section>
       <section className="panel-section journey-section">

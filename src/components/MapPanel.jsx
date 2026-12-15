@@ -72,7 +72,8 @@ function TrainMarkers({ routes, selectedRouteId, travelledByRoute }) {
 
   return routes.map((route) => {
     if (!route.points.length) return null;
-    const trainPosition = positionAt(route.points, buildSegments(route.points), travelledByRoute[route.id] || 0);
+    const path = route.reversed ? [...route.points].reverse() : route.points;
+    const trainPosition = positionAt(path, buildSegments(path), travelledByRoute[route.id] || 0);
     if (!trainPosition) return null;
     const selected = route.id === selectedRouteId;
     const icon = makeTrainIcon(route.trainType, scale);
@@ -88,7 +89,12 @@ export default function MapPanel({ routes, selectedRouteId, travelledByRoute, ma
       <div className="map-toolbar">
         <div><span className="map-kicker">LIVE MAP</span><strong>Railway route canvas</strong></div>
         <div className="map-hint"><span className="hint-dot"/> {isPlaying ? "Train is in motion" : "Select points to draw your route"}</div>
-        <button className={`map-record ${isRecording ? "recording" : ""}`} onClick={isRecording ? stopRecording : startRecording} title={isRecording ? "Stop recording" : "Record the map area"}>
+        <button className={`map-record ${isRecording ? "recording" : ""}`}
+          onClick={isRecording ? stopRecording : startRecording}
+          onKeyDown={(event) => {
+            if (isRecording && event.key === " ") event.preventDefault();
+          }}
+          title={isRecording ? "Stop recording (Enter)" : "Record the map area"}>
           {isRecording ? <Square size={13} fill="currentColor"/> : <Video size={15}/>} {isRecording ? "Stop" : "Record map"}
         </button>
         <button className="map-locate" onClick={onFit} title="Fit route"><LocateFixed size={16}/></button>
